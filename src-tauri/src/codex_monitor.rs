@@ -724,6 +724,7 @@ fn map_codex_line(
                     agent_type: "codex".into(),
                     source_pid: session_pid,
                     pid_chain: None,
+                    desktop_app: false,
                 })
             }
         }
@@ -737,6 +738,7 @@ fn map_codex_line(
                 session_pid
             },
             pid_chain: None,
+            desktop_app: false,
         }),
         "event_msg" => match inner_kind? {
             "task_started" => Some(Event::UserPromptSubmit {
@@ -746,6 +748,7 @@ fn map_codex_line(
                 source_pid: None,
                 pid_chain: None,
                 transcript_path: None,
+                desktop_app: false,
             }),
             "task_complete" | "turn_aborted" => {
                 if parent_for_path.is_some() {
@@ -810,6 +813,7 @@ fn map_codex_line(
                     source_pid: None,
                     pid_chain: None,
                     transcript_path: None,
+                    desktop_app: false,
                 });
             }
             if is_tool_call(inner_kind) {

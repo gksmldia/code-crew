@@ -254,6 +254,21 @@ fn enrich_with_pid_info(buf: &str) -> String {
     buf.to_string()
 }
 
+/// Claude 데스크톱 앱이 띄운 세션이면 `desktop_app: true`를 붙인다.
+/// 위젯은 이 표시가 있는 카드만 "앱 화면에 떠 있는지"로 숨김 여부를 정한다.
+fn mark_desktop_app(buf: &str, entrypoint: Option<&str>) -> String {
+    if entrypoint != Some("claude-desktop") {
+        return buf.to_string();
+    }
+    let Ok(mut v) = serde_json::from_str::<serde_json::Value>(buf) else {
+        return buf.to_string();
+    };
+    if let Some(obj) = v.as_object_mut() {
+        obj.insert("desktop_app".into(), serde_json::json!(true));
+    }
+    v.to_string()
+}
+
 /// Pull `hook_event_name` out of the raw stdin payload without deserializing
 /// the whole thing. Every Claude Code hook payload carries it.
 fn payload_hook_event_name(payload: &str) -> Option<String> {
@@ -491,6 +506,7 @@ fn main() -> ExitCode {
     // owning terminal/IDE window. Capture must happen here — the hook's PPID
     // is Claude Code's node process; walking up from there reaches the GUI.
     let buf = enrich_with_pid_info(&buf);
+    let buf = mark_desktop_app(&buf, env::var("CLAUDE_CODE_ENTRYPOINT").ok().as_deref());
 
     // Prefer the payload's hook_event_name over argv — Claude Code strips the
     // `args` array from command hooks on re-serialize, which otherwise leaves
@@ -673,7 +689,7 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{payload_has_agent_id, payload_hook_event_name, resolve_mode};
+    use super::{mark_desktop_app, payload_has_agent_id, payload_hook_event_name, resolve_mode};
 
     fn payload(event: &str) -> String {
         serde_json::json!({
@@ -744,5 +760,16 @@ mod tests {
     fn unparseable_payload_falls_back_to_argv() {
         assert_eq!(resolve_mode("event", "garbage"), "event");
         assert_eq!(resolve_mode("permission", "garbage"), "permission");
+    }
+
+    // 앱 세션에만 desktop_app이 붙고 터미널·IDE CLI 세션은 그대로여야 한다.
+    #[test]
+    fn mark_desktop_app_only_for_desktop_entrypoint() {
+        let buf = r#"{"hook_event_name":"SessionStart","session_id":"s1"}"#;
+        let marked: serde_json::Value =
+            serde_json::from_str(&mark_desktop_app(buf, Some("claude-desktop"))).unwrap();
+        assert_eq!(marked["desktop_app"], serde_json::json!(true));
+        assert_eq!(mark_desktop_app(buf, Some("cli")), buf);
+        assert_eq!(mark_desktop_app(buf, None), buf);
     }
 }

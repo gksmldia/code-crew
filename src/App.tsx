@@ -7,6 +7,8 @@ import { check } from "@tauri-apps/plugin-updater";
 import { useStore } from "./store";
 import { PetCard } from "./components/PetCard";
 import { useIdleSweep } from "./hooks/useIdleSweep";
+import { useDesktopVisibleSessions } from "./hooks/useDesktopVisibleSessions";
+import { isHiddenDesktopCard } from "./lib/desktopVisibility";
 import { rowContentWidth } from "./lib/windowSize";
 import type { Event, Message } from "./types";
 import "./App.css";
@@ -53,6 +55,7 @@ async function deriveDisplayName(cwd: string): Promise<string | null> {
 
 function App() {
   useIdleSweep();
+  const desktopVisible = useDesktopVisibleSessions();
   const sessions = useStore((s) => s.sessions);
   const sessionOrder = useStore((s) => s.sessionOrder);
   const applyEvent = useStore((s) => s.applyEvent);
@@ -178,7 +181,9 @@ function App() {
 
   const list = sessionOrder
     .map((id) => sessions[id])
-    .filter((s): s is NonNullable<typeof s> => Boolean(s));
+    .filter((s): s is NonNullable<typeof s> => Boolean(s))
+    // Claude 앱에서 다른 세션으로 넘어간 카드는 숨긴다(세션 정리 규칙과 별개).
+    .filter((s) => !isHiddenDesktopCard(s, desktopVisible));
 
   const startDrag = (e: React.MouseEvent) => {
     const target = e.target as HTMLElement;

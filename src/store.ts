@@ -231,6 +231,7 @@ export const useStore = create<Store>((set) => ({
           sess.lastSeen = Date.now();
           if (ev.source_pid != null) sess.sourcePid = ev.source_pid;
           if (ev.pid_chain && ev.pid_chain.length > 0) sess.pidChain = ev.pid_chain;
+          if (ev.desktop_app) sess.desktopApp = true;
           break;
         }
         case "UserPromptSubmit": {
@@ -249,6 +250,7 @@ export const useStore = create<Store>((set) => ({
           const sess = ensureSession(s, order, ev.session_id, withEventDefaults(ev.cwd, ev.agent_type));
           if (ev.source_pid != null && sess.sourcePid == null) sess.sourcePid = ev.source_pid;
           if (ev.pid_chain && ev.pid_chain.length > 0) sess.pidChain = ev.pid_chain;
+          if (ev.desktop_app) sess.desktopApp = true;
           // UserPromptSubmit은 항상 main 에이전트 소속 — 도구 호출 전에도
           // idle sweep이 transcript 활동을 확인할 수 있게 경로를 확보한다.
           if (ev.transcript_path && !sess.mainTranscriptPath) {

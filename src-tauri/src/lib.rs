@@ -986,6 +986,64 @@ fn session_title(session_id: String, transcript_path: Option<String>) -> Option<
     transcript::session_title(&path)
 }
 
+/// Claude 데스크톱 앱 화면(주 창 + 분할 창)에 떠 있는 로컬 세션 ID(`local_…`).
+/// `claude_desktop_config.json`의 paneStore만 읽는다. 구조를 모르면 None.
+fn desktop_pane_session_ids(cfg: &serde_json::Value) -> Option<Vec<String>> {
+    let state = cfg.pointer("/preferences/epitaxyPrefs/desktop-frame.paneStore.v1/state")?;
+    let mut ids: Vec<String> = Vec::new();
+    if let Some(id) = state.pointer("/lastPrimaryCodeSession/id").and_then(|v| v.as_str()) {
+        ids.push(id.to_string());
+    }
+    if let Some(panes) = state.pointer("/extraPanesByMode/code").and_then(|v| v.as_array()) {
+        for pane in panes {
+            if let Some(id) = pane.pointer("/ref/id").and_then(|v| v.as_str()) {
+                ids.push(id.to_string());
+            }
+        }
+    }
+    // 클라우드 세션(session_…)은 로컬 hook이 없으므로 제외
+    ids.retain(|id| id.starts_with("local_"));
+    Some(ids)
+}
+
+/// 앱 세션 메타데이터(`claude-code-sessions/<계정>/<조직>/<id>.json`)에서 cliSessionId를 찾는다.
+fn desktop_cli_session_id(root: &std::path::Path, local_id: &str) -> Option<String> {
+    #[derive(serde::Deserialize)]
+    struct Meta {
+        #[serde(rename = "cliSessionId")]
+        cli_session_id: Option<String>,
+    }
+    let file_name = format!("{local_id}.json");
+    for account in std::fs::read_dir(root).ok()?.flatten() {
+        let Ok(orgs) = std::fs::read_dir(account.path()) else { continue };
+        for org in orgs.flatten() {
+            let path = org.path().join(&file_name);
+            if let Ok(bytes) = std::fs::read(&path) {
+                if let Ok(meta) = serde_json::from_slice::<Meta>(&bytes) {
+                    return meta.cli_session_id;
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Claude 데스크톱 앱 화면에 지금 떠 있는 세션의 Claude Code 세션 ID 목록.
+/// None이면 판단 불가 — 프론트는 아무 카드도 숨기지 않는다.
+#[tauri::command]
+fn desktop_visible_sessions() -> Option<Vec<String>> {
+    let base = dirs::config_dir()?.join("Claude");
+    let bytes = std::fs::read(base.join("claude_desktop_config.json")).ok()?;
+    let cfg: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    let root = base.join("claude-code-sessions");
+    Some(
+        desktop_pane_session_ids(&cfg)?
+            .iter()
+            .filter_map(|id| desktop_cli_session_id(&root, id))
+            .collect(),
+    )
+}
+
 /// 인앱 업데이트 후 재실행. Tauri의 `relaunch()`를 쓰지 않는 이유가 있다.
 ///
 /// `tauri::process::restart()`는 새 프로세스를 그냥 `spawn()`하고 부모가 바로 종료한다.
@@ -1225,6 +1283,7 @@ pub fn run() {
             is_process_alive,
             transcript_status,
             session_title,
+            desktop_visible_sessions,
             restart_app,
         ])
         // Intercept window close so the app survives any code path that
@@ -1569,5 +1628,34 @@ mod tests {
             "다른 세션 기억은 남아야 한다"
         );
         super::forget_session_window(&b);
+    }
+
+    // 주 창 + 분할 창의 로컬 세션만 남고 클라우드 세션은 빠져야 한다.
+    #[test]
+    fn desktop_pane_session_ids_reads_primary_and_split_panes() {
+        let cfg = serde_json::json!({"preferences": {"epitaxyPrefs": {"desktop-frame.paneStore.v1": {"state": {
+            "lastPrimaryCodeSession": {"id": "local_a", "type": "local"},
+            "extraPanesByMode": {"code": [
+                {"ref": {"kind": "code", "id": "session_01cloud"}, "pos": {"col": 1, "row": 0}},
+                {"ref": {"kind": "code", "id": "local_b"}, "pos": {"col": 2, "row": 0}}
+            ]}
+        }}}}});
+        assert_eq!(
+            super::desktop_pane_session_ids(&cfg),
+            Some(vec!["local_a".to_string(), "local_b".to_string()])
+        );
+        // 구조를 모르면 None — 프론트가 숨기지 않게 한다.
+        assert_eq!(super::desktop_pane_session_ids(&serde_json::json!({})), None);
+    }
+
+    #[test]
+    fn desktop_cli_session_id_finds_meta_under_account_and_org() {
+        let root = std::env::temp_dir().join(format!("cc-desktop-meta-{}", std::process::id()));
+        let dir = root.join("acct").join("org");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("local_a.json"), r#"{"sessionId":"local_a","cliSessionId":"cli-1"}"#).unwrap();
+        assert_eq!(super::desktop_cli_session_id(&root, "local_a"), Some("cli-1".to_string()));
+        assert_eq!(super::desktop_cli_session_id(&root, "local_x"), None);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

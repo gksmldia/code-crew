@@ -12,6 +12,9 @@ pub enum Event {
         source_pid: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pid_chain: Option<Vec<u32>>,
+        /// Claude 데스크톱 앱 세션 여부(hook이 CLAUDE_CODE_ENTRYPOINT로 판정).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        desktop_app: bool,
     },
     SessionEnd {
         session_id: String,
@@ -33,6 +36,9 @@ pub enum Event {
         /// 활동(사고 중/중단됨)을 판정할 수 있도록 첫 프롬프트부터 전달한다.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         transcript_path: Option<String>,
+        /// Claude 데스크톱 앱 세션 여부(hook이 CLAUDE_CODE_ENTRYPOINT로 판정).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        desktop_app: bool,
     },
     PreToolUse {
         session_id: String,
@@ -162,6 +168,8 @@ pub struct RawHookPayload {
     pub source_pid: Option<u32>,
     #[serde(default)]
     pub pid_chain: Option<Vec<u32>>,
+    #[serde(default)]
+    pub desktop_app: bool,
 }
 
 pub fn from_raw(raw: RawHookPayload, agent_type: &str, request_id: Option<String>) -> Option<Event> {
@@ -174,6 +182,7 @@ pub fn from_raw(raw: RawHookPayload, agent_type: &str, request_id: Option<String
             agent_type: agent_type.to_string(),
             source_pid: raw.source_pid,
             pid_chain: raw.pid_chain.clone(),
+            desktop_app: raw.desktop_app,
         },
         "SessionEnd" => Event::SessionEnd { session_id: sid },
         "UserPromptSubmit" => Event::UserPromptSubmit {
@@ -183,6 +192,7 @@ pub fn from_raw(raw: RawHookPayload, agent_type: &str, request_id: Option<String
             source_pid: raw.source_pid,
             pid_chain: raw.pid_chain.clone(),
             transcript_path: raw.transcript_path.clone(),
+            desktop_app: raw.desktop_app,
         },
         "PreToolUse" => Event::PreToolUse {
             session_id: sid,
@@ -329,7 +339,19 @@ mod tests {
             agent_type: None,
             source_pid: None,
             pid_chain: None,
+            desktop_app: false,
         }
+    }
+
+    // 앱 세션 표시는 SessionStart로 전달되고, false면 직렬화에서 빠져야 한다.
+    #[test]
+    fn session_start_carries_desktop_app_flag() {
+        let mut r = raw("SessionStart", "s1");
+        r.desktop_app = true;
+        let json = serde_json::to_value(from_raw(r, "claude", None).unwrap()).unwrap();
+        assert_eq!(json["desktop_app"], serde_json::json!(true));
+        let json = serde_json::to_value(from_raw(raw("SessionStart", "s1"), "claude", None).unwrap()).unwrap();
+        assert!(json.get("desktop_app").is_none());
     }
 
     #[test]
