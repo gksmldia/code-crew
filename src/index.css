@@ -12,12 +12,18 @@ html, body, #root {
 
 ::-webkit-scrollbar { width: 6px; height: 16px; }
 ::-webkit-scrollbar-track { background: transparent; }
+/* 밝은 모드: 흰 배경 위에서도 보이도록 어두운 손잡이 */
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.75);
+  background: rgba(0, 0, 0, 0.35);
   border-radius: 6px;
   border: 2px solid transparent;
   background-clip: padding-box;
 }
-::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.95); background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background: rgba(0, 0, 0, 0.55); background-clip: padding-box; }
+/* 어두운 모드: 기존 흰 손잡이 유지 */
+@media (prefers-color-scheme: dark) {
+  ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.75); background-clip: padding-box; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.95); background-clip: padding-box; }
+}
 
 .scrollbar-chunky::-webkit-scrollbar { width: 14px; height: 14px; }
